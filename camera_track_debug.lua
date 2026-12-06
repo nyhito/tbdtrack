@@ -1,6 +1,6 @@
 -- Camera Track Mobile - variante de teste
 -- O movimento do boneco permanece totalmente livre pelo controle nativo.
--- A camera acompanha o bot e pode ser ajustada entre -60 e 60 graus.
+-- A camera acompanha o bot e pode ser ajustada sem limite horizontal.
 
 local Players = game:GetService("Players")
 local TweenService = game:GetService("TweenService")
@@ -52,14 +52,7 @@ local AIM_RETURN_CHANGE_MAX = 0.3
 local AIM_SMOOTH_SPEED = 18
 
 local TRACK_HORIZONTAL_OFFSET_DEGREES = 45
-local CAMERA_MIN_TRACK_ANGLE_DEGREES = -60
-local CAMERA_MAX_TRACK_ANGLE_DEGREES = 60
-local CAMERA_MIN_MANUAL_OFFSET_DEGREES = CAMERA_MIN_TRACK_ANGLE_DEGREES
-	- TRACK_HORIZONTAL_OFFSET_DEGREES
-local CAMERA_MAX_MANUAL_OFFSET_DEGREES = CAMERA_MAX_TRACK_ANGLE_DEGREES
-	- TRACK_HORIZONTAL_OFFSET_DEGREES
 local CAMERA_INPUT_NOISE_THRESHOLD_DEGREES = 0.01
-local CAMERA_INPUT_MAX_DELTA_DEGREES = 60
 local CAMERA_BASE_ERROR_LIMIT_DEGREES = 5
 local CAMERA_BASE_MIN_ABSOLUTE_DEGREES = 0.35
 local CAMERA_BASE_CHANGE_MIN = 0.38
@@ -1123,34 +1116,18 @@ local function updateTrackingCamera(localRoot, targetRoot, _aimPosition, deltaTi
 		)
 		if math.abs(inputDeltaDegrees)
 			>= CAMERA_INPUT_NOISE_THRESHOLD_DEGREES then
-			inputDeltaDegrees = math.clamp(
-				inputDeltaDegrees,
-				-CAMERA_INPUT_MAX_DELTA_DEGREES,
-				CAMERA_INPUT_MAX_DELTA_DEGREES
-			)
-			state.cameraRequestedOffsetDegrees = math.clamp(
-				(state.cameraRequestedOffsetDegrees or 0) + inputDeltaDegrees,
-				CAMERA_MIN_MANUAL_OFFSET_DEGREES,
-				CAMERA_MAX_MANUAL_OFFSET_DEGREES
-			)
+			state.cameraRequestedOffsetDegrees = (state.cameraRequestedOffsetDegrees or 0)
+				+ inputDeltaDegrees
 		end
 	end
 
-	local requestedOffset = math.clamp(
-		state.cameraRequestedOffsetDegrees or 0,
-		CAMERA_MIN_MANUAL_OFFSET_DEGREES,
-		CAMERA_MAX_MANUAL_OFFSET_DEGREES
-	)
+	local requestedOffset = state.cameraRequestedOffsetDegrees or 0
 	-- A CameraModule ja suaviza o movimento do dedo. Aplicar outro filtro aqui
 	-- criava atraso; usar o valor diretamente deixa a resposta praticamente 1:1.
 	local manualOffset = requestedOffset
 	state.cameraAppliedOffsetDegrees = manualOffset
 
-	local trackAngle = math.clamp(
-		TRACK_HORIZONTAL_OFFSET_DEGREES + manualOffset,
-		CAMERA_MIN_TRACK_ANGLE_DEGREES,
-		CAMERA_MAX_TRACK_ANGLE_DEGREES
-	)
+	local trackAngle = TRACK_HORIZONTAL_OFFSET_DEGREES + manualOffset
 
 	local limitedForward = rotateHorizontalLeft(
 		towardTarget,
@@ -1158,7 +1135,7 @@ local function updateTrackingCamera(localRoot, targetRoot, _aimPosition, deltaTi
 	)
 
 	-- Reaproveita distancia, zoom e inclinacao vertical da camera normal.
-	-- Somente o angulo horizontal e recolocado dentro de -60 a 60 graus.
+	-- O angulo horizontal acompanha o arraste sem limite de graus.
 	local cameraOffset = camera.CFrame.Position - focus
 	local verticalOffset = cameraOffset.Y
 	local horizontalRadius = Vector3.new(cameraOffset.X, 0, cameraOffset.Z).Magnitude
@@ -1768,4 +1745,4 @@ end
 
 refreshCandidateCache()
 RunService:BindToRenderStep(MOVE_BIND_NAME, Enum.RenderPriority.Last.Value, movementStep)
-warn("[Camera Track] Carregado: movimento livre, horizontal entre -60 e 60 graus e padrao em 45 graus.")
+warn("[Camera Track] Carregado: movimento livre, horizontal sem limite de graus e padrao em 45 graus.")
