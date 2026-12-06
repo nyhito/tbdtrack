@@ -1,4 +1,4 @@
--- BOTOES DIAG v1 | selecao por toque; observacao passiva; unload completo.
+-- BOTOES DIAG v2 | coordenadas Vector2 corretas; erros incluidos no relatorio.
 local Players=game:GetService("Players")
 local UIS=game:GetService("UserInputService")
 local RunService=game:GetService("RunService")
@@ -10,20 +10,33 @@ local env=_G
 if type(getgenv)=="function"then local ok,v=pcall(getgenv)if ok and type(v)=="table"then env=v end end
 local KEY="__NT_BUTTONS_DIAG_V1"
 local old=env[KEY]if type(old)=="table"and type(old.close)=="function"then pcall(old.close)end
-local state={alive=true,connections={},slots={},owned=setmetatable({},{__mode="k"}),npcs={},errors=0,report=nil,pending={}}
+local state={alive=true,connections={},slots={},owned=setmetatable({},{__mode="k"}),npcs={},errors=0,errorDetails={},report=nil,pending={}}
 env[KEY]=state
 local function read(o,k)if not o then return nil end local ok,v=pcall(function()return o[k]end)if ok then return v end end
 local function path(o)local ok,v=pcall(function()return o:GetFullName()end)return ok and v or"NA"end
 local function short(v,n)if v==nil then return""end return tostring(v):sub(1,n or 160)end
 local function fmt(v)return type(v)=="number"and string.format("%.3f",v)or"NA"end
-local function vector(v)return v and string.format("(%.2f,%.2f,%.2f)",v.X,v.Y,v.Z or 0)or"NA"end
+local function vector(v)
+    if v==nil then return"NA"end
+    if typeof(v)=="Vector2"then return string.format("(%.2f,%.2f)",v.X,v.Y)end
+    if typeof(v)=="Vector3"then return string.format("(%.2f,%.2f,%.2f)",v.X,v.Y,v.Z)end
+    return short(v)
+end
+local function recordError(problem,stage)
+    state.errors=state.errors+1
+    local s=state.session
+    local detail=string.format("+%.3f %s: %s",s and os.clock()-s.start or 0,stage or"callback",short(problem,600))
+    if #state.errorDetails<20 then table.insert(state.errorDetails,detail)end
+    if s and #s.lines<320 then table.insert(s.lines,"ERRO "..detail)end
+    warn("[BOTOES DIAG v2] "..detail)
+end
 local function disconnect(list)for _,c in ipairs(list)do pcall(function()c:Disconnect()end)end end
 local function connect(signal,callback,bucket)
     if not signal then return end
     local function wrapped(...)
         if not state.alive then return end
         local ok,problem=pcall(callback,...)
-        if not ok then state.errors=state.errors+1 warn("[BOTOES DIAG] "..short(problem))end
+        if not ok then recordError(problem,"callback")end
     end
     state.owned[wrapped]=true
     local c=signal:Connect(wrapped)table.insert(bucket or state.connections,c)return c
@@ -215,7 +228,7 @@ end
 local function finish(reason)
     local s=state.session if not s then return end
     snapshot("FINAL")
-    local lines={"BOTOES DIAG v1 | PlaceId="..game.PlaceId.." GameId="..game.GameId,
+    local lines={"BOTOES DIAG v2 | PlaceId="..game.PlaceId.." GameId="..game.GameId,
         "Duracao="..fmt(os.clock()-s.start).."s fim="..reason.." acoes="..s.actions.." eventos="..#s.lines.." omitidos="..s.omitted.." erros="..state.errors,
         "Passivo: nao dispara callbacks/remotes nem altera botoes, camera ou personagem. Sem hooks.",
         "Leitura local; clique e mudancas proximas sao correlacao, nao confirmam o handler ou recebimento no servidor."}
@@ -223,6 +236,10 @@ local function finish(reason)
         local slot=state.slots[key]
         table.insert(lines,"-- "..key:upper().." --")
         if slot then table.insert(lines,slot.description)else table.insert(lines,"Nao selecionado")end
+    end
+    if #state.errorDetails>0 then
+        table.insert(lines,"-- ERROS --")
+        for _,detail in ipairs(state.errorDetails)do table.insert(lines,detail)end
     end
     table.insert(lines,"-- LINHA DO TEMPO --")for _,line in ipairs(s.lines)do table.insert(lines,line)end
     state.report=table.concat(lines,"\n")state.session=nil state.pending={}state.selecting=nil
@@ -244,7 +261,13 @@ local function selectSlot(key,object,method)
     if not state.alive then return end
     if not state.session then start()end
     local previous=state.slots[key]if previous then disconnect(previous.connections)end
-    local slot={object=object,connections={},description=describe(object)}state.slots[key]=slot
+    local slot={object=object,connections={},description=path(object).." ["..object.ClassName.."]"}state.slots[key]=slot
+    local described,description=pcall(describe,object)
+    if described then slot.description=description
+    else
+        recordError(description,"metadados "..key)
+        slot.description=slot.description.."\nMETADADOS_INDISPONIVEIS "..short(description,300)
+    end
     state.selecting=nil log("SELECAO "..key.." metodo="..method.." "..path(object))
     for _,event in ipairs({"Activated","MouseButton1Click","MouseButton1Down"})do
         local signal=read(object,event)if signal then connect(signal,function()action(key,event)end,slot.connections)end
@@ -272,7 +295,7 @@ local function button(name,text,x,y,w,parent)
         BackgroundColor3=Color3.fromRGB(35,39,49),BorderSizePixel=0,Font=Enum.Font.Gotham,TextSize=12,TextColor3=Color3.fromRGB(238,242,249)},parent or panel)
     ui("UICorner",{CornerRadius=UDim.new(0,7)},b)return b
 end
-local title=label("BOTOES / DEBUG",12,0,210,36)title.Active=true
+local title=label("BOTOES / DEBUG v2",12,0,210,36)title.Active=true
 local hide=button("Hide","−",242,3,25)local close=button("Close","×",273,3,25)
 status=label("",12,39,286,43)
 local spawnPick=button("SelectSpawn","Selecionar Spawn",12,92,138)
@@ -343,10 +366,10 @@ state.close=function()
     state.connections={}state.slots={}state.npcs={}state.owned={}
     gui:Destroy()
     if env[KEY]==state then env[KEY]=nil end
-    print("[BOTOES DIAG v1] unload completo")
+    print("[BOTOES DIAG v2] unload completo")
 end
 connect(unload.Activated,state.close)connect(close.Activated,state.close)connect(gui.Destroying,state.close)
 for _,o in ipairs(Workspace:GetDescendants())do if o:IsA("Humanoid")then enroll(o)end end
 state.select=selectSlot state.hitAt=hitAt state.finish=finish state.start=start state.gui=gui
 update()
-print("[BOTOES DIAG v1] carregado | selecione Spawn e Shift; toque nos botoes originais; copie Relatorio")
+print("[BOTOES DIAG v2] carregado | selecione Spawn e Shift; toque nos botoes originais; copie Relatorio")
