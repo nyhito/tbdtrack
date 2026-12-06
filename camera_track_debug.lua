@@ -77,14 +77,14 @@ local CAMERA_MIN_HORIZONTAL_RADIUS = 0.08
 local CAMERA_CLOSE_TARGET_RADIUS = 2.25
 local CAMERA_CLOSE_DIRECTION_SMOOTH_SPEED = 12
 local CAMERA_CLOSE_DIRECTION_SETTLE_DEGREES = 0.5
-local CAMERA_TURN_DELAY_MIN = 0.05
-local CAMERA_TURN_DELAY_MAX = 0.5
-local CAMERA_TURN_DELAY_PEAK = 0.18
+local CAMERA_TURN_DELAY_MIN = 0.001
+local CAMERA_TURN_DELAY_MAX = 0.05
+local CAMERA_TURN_DELAY_PEAK = 0.018
 local CAMERA_TURN_TRIGGER_DEGREES = 32
 local CAMERA_TURN_SAMPLE_DISTANCE = 0.02
 local CAMERA_TURN_SAMPLE_WINDOW = 0.08
-local CAMERA_TURN_RESPONSE_SPEED = 10
-local CAMERA_TURN_RECOVERY_DURATION = 0.35
+local CAMERA_TURN_RESPONSE_SPEED = 80
+local CAMERA_TURN_RECOVERY_DURATION = 0.1
 local CAMERA_ENGAGE_DURATION_MIN = 0.18
 local CAMERA_ENGAGE_DURATION_MAX = 0.28
 local CAMERA_ENGAGE_SLOW_CHANCE = 0.3
@@ -1849,4 +1849,4 @@ end
 
 refreshCandidateCache()
 RunService:BindToRenderStep(MOVE_BIND_NAME, Enum.RenderPriority.Last.Value, movementStep)
-warn("[Camera Track REACAO v1] Carregado: horizontal sem limite; viradas com reacao 0.05-0.5s, tendencia 0.18s; padrao 45 graus.")
+warn("[Camera Track REACAO v2] Carregado: horizontal sem limite; viradas com reacao 1-50ms, tendencia 18ms; retomada rapida; padrao 45 graus.")
