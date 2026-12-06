@@ -112,6 +112,7 @@ local TARGET_UPDATE_INTERVAL = 0.12
 local BOMB_CHECK_INTERVAL = 0.08
 local CACHE_REFRESH_INTERVAL = 1
 local DRAG_HOLD_TIME = 0.5
+local BUTTON_DOUBLE_TAP_WINDOW = 0.28
 local RandomGenerator = Random.new()
 
 local function getCameraEngageDuration()
@@ -186,6 +187,7 @@ end
 local state = {
 	alive = true,
 	enabled = false,
+	buttonHidden = false,
 	hasBomb = false,
 	movementLocked = false,
 	connections = {},
@@ -337,6 +339,26 @@ local function addTrueRoundedShadow(parent, cornerRadius, strength, shadowColor)
 end
 
 addTrueRoundedShadow(MobileButton, 14, 1.15, Color3.fromRGB(0, 0, 0))
+
+local buttonShadowVisuals = {}
+for _, child in ipairs(MobileButton:GetChildren()) do
+	if child:IsA("Frame") and child.Name == "TrueShadow" then
+		table.insert(buttonShadowVisuals, {
+			object = child,
+			transparency = child.BackgroundTransparency,
+		})
+	end
+end
+
+local function setButtonHidden(hidden)
+	state.buttonHidden = hidden
+	-- Keep the same visible/active hit area; hide only its painted appearance.
+	MobileButton.BackgroundTransparency = hidden and 1 or 0
+	MobileButton.TextTransparency = hidden and 1 or 0
+	for _, shadow in ipairs(buttonShadowVisuals) do
+		shadow.object.BackgroundTransparency = hidden and 1 or shadow.transparency
+	end
+end
 
 local function getLocalMover()
 	local character = LocalPlayer.Character
@@ -1483,6 +1505,27 @@ local function toggleTrack()
 	end
 end
 
+local pendingButtonTap = nil
+local function handleButtonTap()
+	local currentTime = os.clock()
+	local previousTap = pendingButtonTap
+	if previousTap and currentTime - previousTap.at <= BUTTON_DOUBLE_TAP_WINDOW then
+		pendingButtonTap = nil
+		setButtonHidden(not state.buttonHidden)
+		return
+	end
+
+	local tap = {at = currentTime}
+	pendingButtonTap = tap
+	-- Resolve single taps after the double-tap window so hiding never toggles tracking.
+	task.delay(BUTTON_DOUBLE_TAP_WINDOW, function()
+		if state.alive and pendingButtonTap == tap then
+			pendingButtonTap = nil
+			toggleTrack()
+		end
+	end)
+end
+
 local function animateButtonPress(pressed)
 	TweenService:Create(
 		buttonScale,
@@ -1635,7 +1678,7 @@ connect(UserInputService.InputEnded, function(input)
 	animateButtonPress(false)
 
 	if not wasLongHold and not wasMoved then
-		toggleTrack()
+		handleButtonTap()
 	end
 end)
 
