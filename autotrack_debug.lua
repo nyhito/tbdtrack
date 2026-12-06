@@ -52,8 +52,6 @@ local AIM_RETURN_CHANGE_MAX = 0.3
 local AIM_SMOOTH_SPEED = 18
 
 local TRACK_HORIZONTAL_OFFSET_DEGREES = 35
-local CAMERA_HORIZONTAL_LIMIT_DEGREES = 8
-local CAMERA_TOTAL_OFFSET_LIMIT_DEGREES = 15
 local CAMERA_TOUCH_SENSITIVITY = 0.075
 local CAMERA_TOUCH_REGION_START = 0.3
 local CAMERA_MANUAL_SMOOTH_SPEED = 14
@@ -922,11 +920,7 @@ local function updateCharacterFacing(humanoid, localRoot, aimPosition, deltaTime
 	end
 
 	enableCharacterFacing(humanoid)
-	local cameraOffset = math.clamp(
-		state.cameraAppliedOffsetDegrees or 0,
-		-CAMERA_HORIZONTAL_LIMIT_DEGREES,
-		CAMERA_HORIZONTAL_LIMIT_DEGREES
-	)
+	local cameraOffset = state.cameraAppliedOffsetDegrees or 0
 	local angledForward = rotateHorizontalLeft(
 		horizontalOffset.Unit,
 		TRACK_HORIZONTAL_OFFSET_DEGREES + cameraOffset
@@ -953,11 +947,7 @@ local function updateTrackingCamera(localRoot, targetRoot, aimPosition, deltaTim
 	end
 
 	local towardTarget = horizontalOffset.Unit
-	local requestedOffset = math.clamp(
-		state.cameraRequestedOffsetDegrees or 0,
-		-CAMERA_HORIZONTAL_LIMIT_DEGREES,
-		CAMERA_HORIZONTAL_LIMIT_DEGREES
-	)
+	local requestedOffset = state.cameraRequestedOffsetDegrees or 0
 	local currentOffset = state.cameraAppliedOffsetDegrees or 0
 	local alpha = getSmoothAlpha(CAMERA_MANUAL_SMOOTH_SPEED, deltaTime)
 	local manualOffset = currentOffset + ((requestedOffset - currentOffset) * alpha)
@@ -967,11 +957,7 @@ local function updateTrackingCamera(localRoot, targetRoot, aimPosition, deltaTim
 		targetRoot,
 		deltaTime
 	)
-	local combinedOffset = math.clamp(
-		manualOffset + baseOffset + flickOffset + microCameraOffset,
-		-CAMERA_TOTAL_OFFSET_LIMIT_DEGREES,
-		CAMERA_TOTAL_OFFSET_LIMIT_DEGREES
-	)
+	local combinedOffset = manualOffset + baseOffset + flickOffset + microCameraOffset
 
 	local limitedForward = rotateHorizontalLeft(
 		towardTarget,
@@ -1456,11 +1442,8 @@ connect(UserInputService.InputChanged, function(input)
 		return
 	end
 
-	state.cameraRequestedOffsetDegrees = math.clamp(
-		state.cameraRequestedOffsetDegrees - (delta.X * CAMERA_TOUCH_SENSITIVITY),
-		-CAMERA_HORIZONTAL_LIMIT_DEGREES,
-		CAMERA_HORIZONTAL_LIMIT_DEGREES
-	)
+	state.cameraRequestedOffsetDegrees = state.cameraRequestedOffsetDegrees
+		- (delta.X * CAMERA_TOUCH_SENSITIVITY)
 end)
 
 connect(UserInputService.InputEnded, function(input)
