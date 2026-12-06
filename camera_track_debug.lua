@@ -77,6 +77,14 @@ local CAMERA_MIN_HORIZONTAL_RADIUS = 0.08
 local CAMERA_CLOSE_TARGET_RADIUS = 2.25
 local CAMERA_CLOSE_DIRECTION_SMOOTH_SPEED = 12
 local CAMERA_CLOSE_DIRECTION_SETTLE_DEGREES = 0.5
+local CAMERA_TURN_DELAY_MIN = 0.05
+local CAMERA_TURN_DELAY_MAX = 0.5
+local CAMERA_TURN_DELAY_PEAK = 0.18
+local CAMERA_TURN_TRIGGER_DEGREES = 32
+local CAMERA_TURN_SAMPLE_DISTANCE = 0.02
+local CAMERA_TURN_SAMPLE_WINDOW = 0.08
+local CAMERA_TURN_RESPONSE_SPEED = 10
+local CAMERA_TURN_RECOVERY_DURATION = 0.35
 local CAMERA_ENGAGE_DURATION_MIN = 0.18
 local CAMERA_ENGAGE_DURATION_MAX = 0.28
 local CAMERA_ENGAGE_SLOW_CHANCE = 0.3
@@ -257,6 +265,19 @@ local state = {
 }
 state.aimAppliedOffset = state.aimTargetOffset
 environment[GLOBAL_STATE_NAME] = state
+
+local function resetCameraTurnReaction()
+    state.cameraReactionRoot = nil
+    state.cameraReactionLastPosition = nil
+    state.cameraReactionLastFacing = nil
+    state.cameraReactionLastMotion = nil
+    state.cameraReactionLastBearing = nil
+    state.cameraReactionSampleAt = nil
+    state.cameraReactionUntil = nil
+    state.cameraReactionRecoverUntil = nil
+    state.cameraReactionNextAt = 0
+end
+
 
 local function connect(signal, callback)
 	local connection = signal:Connect(callback)
@@ -600,6 +621,7 @@ local function releaseMovement()
 end
 
 local function releaseTrackingControl()
+	resetCameraTurnReaction()
 	releaseMovement()
 	restoreCharacterFacing()
 	state.innerRecoveryActive = false
@@ -624,6 +646,7 @@ local function releaseTrackingControl()
 end
 
 local function resetBotSequenceState()
+	resetCameraTurnReaction()
 	state.botAppearSequenceTarget = nil
 	state.botAppearWaitUntil = 0
 	state.botSequencePhase = "idle"
@@ -635,6 +658,7 @@ local function resetBotSequenceState()
 end
 
 local function beginBotSequence(target, targetRoot, waitBeforeTurning)
+	resetCameraTurnReaction()
 	local currentTime = os.clock()
 	state.botAppearSequenceTarget = target
 	state.botSequenceRoot = targetRoot
@@ -1048,6 +1072,78 @@ local function updateCharacterFacing(humanoid, localRoot, aimPosition, deltaTime
 	localRoot.CFrame = localRoot.CFrame:Lerp(desiredFacing, alpha)
 end
 
+local function getCameraTurnReactionDelay()
+    local minimum = CAMERA_TURN_DELAY_MIN
+    local maximum = CAMERA_TURN_DELAY_MAX
+    local peak = CAMERA_TURN_DELAY_PEAK
+    local sample = RandomGenerator:NextNumber(0, 1)
+    local width = maximum - minimum
+    local split = (peak - minimum) / width
+    if sample < split then
+        return minimum + math.sqrt(sample * width * (peak - minimum))
+    end
+    return maximum - math.sqrt((1 - sample) * width * (maximum - peak))
+end
+
+local function updateCameraTurnReaction(targetRoot, bearing, currentTime)
+    if state.cameraReactionRoot ~= targetRoot then
+        resetCameraTurnReaction()
+        state.cameraReactionRoot = targetRoot
+        state.cameraTrackedTargetDirection = bearing
+    end
+
+    local position = targetRoot.Position
+    local facing = getHorizontalUnit(targetRoot.CFrame.LookVector)
+    local previousPosition = state.cameraReactionLastPosition or position
+    local displacement = position - previousPosition
+    local horizontalDisplacement = Vector3.new(displacement.X, 0, displacement.Z)
+    local moved = horizontalDisplacement.Magnitude >= CAMERA_TURN_SAMPLE_DISTANCE
+    local motion = moved and horizontalDisplacement.Unit or nil
+    local sharp = false
+    local function changed(a, b)
+        return a and b and math.abs(getSignedHorizontalAngle(a, b)) >= CAMERA_TURN_TRIGGER_DEGREES
+    end
+
+    if changed(state.cameraReactionLastFacing, facing)
+        or changed(state.cameraReactionLastMotion, motion)
+        or moved and changed(state.cameraReactionLastBearing, bearing) then
+        sharp = true
+    end
+
+    state.cameraReactionLastPosition = position
+    -- Compare a short window too: a fast turn may span several render frames.
+    if not state.cameraReactionSampleAt or sharp
+        or currentTime - state.cameraReactionSampleAt >= CAMERA_TURN_SAMPLE_WINDOW then
+        state.cameraReactionLastFacing = facing
+        state.cameraReactionLastBearing = bearing
+        if motion then state.cameraReactionLastMotion = motion end
+        state.cameraReactionSampleAt = currentTime
+    elseif motion and not state.cameraReactionLastMotion then
+        state.cameraReactionLastMotion = motion
+    end
+
+    local waiting = state.cameraReactionUntil
+    if waiting and currentTime >= waiting then
+        state.cameraReactionUntil = nil
+        state.cameraReactionRecoverUntil = currentTime + CAMERA_TURN_RECOVERY_DURATION
+        state.cameraReactionNextAt = currentTime + CAMERA_TURN_RECOVERY_DURATION
+    end
+    local recovering = state.cameraReactionRecoverUntil
+        and currentTime < state.cameraReactionRecoverUntil
+
+    -- Repeated turns during the same wait update the destination, not the timer.
+    if sharp and not state.cameraReactionUntil and not recovering
+        and currentTime >= (state.cameraReactionNextAt or 0)
+        and not state.cameraEngageActive then
+        local delay = getCameraTurnReactionDelay()
+        state.cameraReactionUntil = currentTime + delay
+        state.cameraReactionLastDelay = delay
+        state.cameraReactionCount = (state.cameraReactionCount or 0) + 1
+    end
+
+    return state.cameraReactionUntil ~= nil, recovering == true
+end
+
 local function updateTrackingCamera(localRoot, targetRoot, _aimPosition, deltaTime)
 	local camera = workspace.CurrentCamera
 	if not camera then
@@ -1068,6 +1164,12 @@ local function updateTrackingCamera(localRoot, targetRoot, _aimPosition, deltaTi
 		return
 	end
 
+	local reactionWaiting, reactionRecovering = updateCameraTurnReaction(
+		targetRoot,
+		rawTargetDirection,
+		os.clock()
+	)
+
 	if rawTargetDirection then
 		local trackedDirection = state.cameraTrackedTargetDirection
 			or rawTargetDirection
@@ -1079,9 +1181,11 @@ local function updateTrackingCamera(localRoot, targetRoot, _aimPosition, deltaTi
 			<= CAMERA_CLOSE_TARGET_RADIUS
 			or state.cameraCloseDirectionRecovery
 
-		if smoothCloseDirection then
+		if reactionWaiting then
+			towardTarget = trackedDirection
+		elseif smoothCloseDirection or reactionRecovering then
 			local directionAlpha = getSmoothAlpha(
-				CAMERA_CLOSE_DIRECTION_SMOOTH_SPEED,
+				reactionRecovering and CAMERA_TURN_RESPONSE_SPEED or CAMERA_CLOSE_DIRECTION_SMOOTH_SPEED,
 				deltaTime
 			)
 			towardTarget = rotateHorizontalLeft(
@@ -1745,4 +1849,4 @@ end
 
 refreshCandidateCache()
 RunService:BindToRenderStep(MOVE_BIND_NAME, Enum.RenderPriority.Last.Value, movementStep)
-warn("[Camera Track] Carregado: movimento livre, horizontal sem limite de graus e padrao em 45 graus.")
+warn("[Camera Track REACAO v1] Carregado: horizontal sem limite; viradas com reacao 0.05-0.5s, tendencia 0.18s; padrao 45 graus.")
